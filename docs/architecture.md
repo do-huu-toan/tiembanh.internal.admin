@@ -164,9 +164,9 @@ For production Docker runs, copy `.env.example` to `.env`, set `JWT_KEY`, Postgr
 
 Back up PostgreSQL and the uploads folder together. SQLite backup files from the previous deployment should be kept until the PostgreSQL migration has been verified.
 
-The frontend container is Nginx-based and serves generated static files on port `3000`. It uses SPA fallback routing so refreshing `/orders`, `/products`, or other Nuxt routes returns `index.html`.
+The frontend container is Nginx-based and serves generated static files on port `3100`. Its Nginx config also proxies `/api`, `/uploads`, and `/hangfire` to the API container on port `5181`, keeping browser traffic on one public origin. It uses SPA fallback routing so refreshing `/orders`, `/products`, or other Nuxt routes returns `index.html`.
 
-Docker Compose also includes a public `gateway` Nginx service. Only the gateway publishes `${GATEWAY_PORT:-80}` and `${GATEWAY_HTTPS_PORT:-443}` to the host; `api` and `frontend` use internal Docker network `expose` only. Gateway accepts `tiemhoahihi.ddns.net` and fallback host `_`, serves Certbot HTTP-01 challenges from `/opt/certbot/www` mounted at `/var/www/certbot`, mounts certificates from `/opt/certbot/conf` to `/etc/letsencrypt`, redirects normal HTTP traffic to HTTPS, routes `/api`, `/uploads`, and `/hangfire` to `api:5081`, and all remaining paths to `frontend:3000`.
+Coolify deployment uses only the `api` and `frontend` Compose services; the legacy root `gateway/` configuration is retained for reference but is not part of the Coolify Compose stack. Neither service publishes host ports. Coolify/Traefik should attach the public HTTPS domain to `frontend` on internal port `3100`; the frontend Nginx proxies `/api`, `/uploads`, and `/hangfire` to `api:5181`. The API is not exposed as a separate public service. The API connects to PostgreSQL installed on the VPS through `host.docker.internal:5432` and stores uploads in the host bind mount `${FLOWERSHOP_UPLOADS_DIR:-./docker-data/uploads}`.
 
 Default URLs:
 
@@ -174,7 +174,7 @@ Default URLs:
 - Backend API through gateway: `https://tiemhoahihi.ddns.net/api`
 - Frontend through gateway: `https://tiemhoahihi.ddns.net`
 
-The backend CORS allowlist always includes `https://tiemhoahihi.ddns.net`, its HTTP redirect origin, and localhost development origins. Origins from `Cors:AllowedOrigins` are normalized and added to those defaults instead of replacing them, so a deployment override cannot accidentally remove the production gateway origin.
+The backend CORS allowlist includes the configured `FRONTEND_PUBLIC_URL` plus localhost development origins. For same-origin production requests, CORS is generally not needed by the browser, but the configured origin remains useful for allowed development and alternate frontend origins.
 
 ## Test strategy
 
