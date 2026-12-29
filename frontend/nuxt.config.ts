@@ -12,8 +12,8 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
-      apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:5081/api',
-      assetBase: process.env.NUXT_PUBLIC_ASSET_BASE || 'http://localhost:5081',
+      apiBase: process.env.NUXT_PUBLIC_API_BASE || '/api',
+      assetBase: process.env.NUXT_PUBLIC_ASSET_BASE || '',
       webPushVapidPublicKey:
         process.env.NUXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY ||
         'BMtNsoqJ3afoClWmEfVLlgaXhxp8x_OvD3Mq4_ltSPSdh2roZVwIyuzoRI0SLE6eYdHPwWMyhk7nQ8KRf5DTMic'
