@@ -1,43 +1,50 @@
-# CI/CD cho VPS
+# Deploy tren VPS bang Coolify
 
-## Luồng chạy
+## Kien truc deploy
 
-Workflow `.github/workflows/ci-cd.yml` chạy trên GitHub Actions:
+Compose production gom hai service:
 
-- Pull request vào `master`: restore, build, chạy xUnit backend; `npm ci` và `npm run generate` frontend; kiểm tra cú pháp Nginx gateway với chứng chỉ tạm. Không deploy.
-- Job backend chạy PostgreSQL 16 service để kiểm tra giao dịch kho đồng thời khi `TEST_POSTGRES_CONNECTION` được cấp; local test không có biến này bỏ qua phần integration database.
-- Push/merge vào `master`: chạy lại ba job kiểm tra, chỉ khi cả ba thành công mới deploy.
-- `workflow_dispatch` trên `master`: chạy kiểm tra rồi deploy thủ công khi cần.
+- `frontend`: Nginx serve Nuxt SPA tren cong noi bo `3100`. Gan domain HTTPS vao service nay trong Coolify.
+- `api`: ASP.NET Core tren cong noi bo `5181`. Khong gan domain public rieng.
+- Nginx cua frontend proxy `/api`, `/uploads`, va `/hangfire` toi `api:5181`, nen browser chi su dung mot origin.
+- PostgreSQL cai truc tiep tren VPS, API ket noi qua `host.docker.internal:5432`.
+- Uploads bind-mount tu host vao `/app/wwwroot/uploads`.
 
-Job deploy chạy tuần tự để các lần push gần nhau không triển khai chồng nhau. Nó gửi đúng SHA vừa qua CI sang VPS, fetch và fast-forward checkout `master` tới SHA đó, chạy `docker compose --env-file .env up -d --build`, rồi kiểm tra ba container `api`, `frontend`, `gateway` đang chạy. Nếu build Docker thất bại, các container đang chạy vẫn giữ nguyên. Bước kiểm tra container không thay thế smoke test HTTP/API sau triển khai.
+## Tao Compose resource
 
-Workflow không chạy `nuxi typecheck` vì source hiện còn lỗi type ở plugin PWA và trang đơn hàng; `npm run generate` vẫn phải thành công. Khi sửa hết lỗi type, thêm typecheck vào job frontend.
+1. Trong Coolify, tao resource loai Docker Compose tu repository nay.
+2. Chon branch can deploy va Compose file `docker-compose.yml`.
+3. Gan domain HTTPS vao service `frontend`, target port `3100`.
+4. Khong expose hoac gan domain rieng cho service `api`.
+5. Khai bao cac bien moi truong can thiet theo `.env.example` trong Coolify.
 
-## Cấu hình GitHub
+## Bien moi truong bat buoc
 
-Vào repository **Settings → Secrets and variables → Actions** rồi tạo repository secrets:
+- PostgreSQL: `POSTGRES_HOST=host.docker.internal`, `POSTGRES_PORT=5432`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`.
+- JWT: `JWT_KEY` la secret ngau nhien dai, khong dung gia tri mau.
+- Web Push: `WEB_PUSH_SUBJECT`, `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`; frontend build va backend runtime phai dung cung mot public key.
+- Hangfire: `HANGFIRE_DASHBOARD_USERNAME`, `HANGFIRE_DASHBOARD_PASSWORD`.
+- CORS/site: `FRONTEND_PUBLIC_URL` phai la origin HTTPS that; `WEB_PUSH_SUBJECT` cung phai la URL HTTPS that.
+- Uploads: `FLOWERSHOP_UPLOADS_DIR` nen la duong dan tuyet doi tren VPS, vi du `/opt/tiembanh/uploads`. Tao thu muc truoc va dam bao Docker co quyen ghi.
+- Frontend: `NUXT_PUBLIC_API_BASE=/api`, `NUXT_PUBLIC_ASSET_BASE=` de su dung same-origin. Cac gia tri nay duoc nhung vao static bundle luc build, nen thay doi can rebuild frontend.
 
-| Tên | Giá trị |
-| --- | --- |
-| `VPS_HOST` | IP hoặc DNS công khai mà GitHub runner có thể SSH tới. `vps-dht` trong dấu nhắc shell chỉ là hostname của máy, chưa chắc truy cập được từ Internet. |
-| `VPS_USER` | Tài khoản SSH, hiện tại là `root` theo đường dẫn VPS đã cung cấp. |
-| `VPS_SSH_KEY` | Private key của tài khoản SSH dùng riêng cho deploy; public key tương ứng nằm trong `authorized_keys` trên VPS. |
-| `VPS_APP_DIR` | `/root/workspace/tiemhoahihi.internal.admin` theo đường dẫn hiện tại. |
+Khong commit file `.env` that vao Git. Dat secrets trong Coolify environment variables.
 
-Tùy chọn: tạo Actions variable `VPS_SSH_PORT` nếu SSH không dùng cổng `22`. Có thể tạo secret `VPS_KNOWN_HOSTS` chứa dòng host key đã đối chiếu fingerprint để xác thực máy chủ; nếu không có, workflow sẽ dùng `ssh-keyscan` lúc chạy. Không lưu private key hoặc mật khẩu database trong Git.
+## Kiem tra sau deploy
 
-Trên VPS, checkout trong `VPS_APP_DIR` phải ở nhánh `master`, có quyền `git fetch` không cần nhập mật khẩu và không có thay đổi tracked chưa commit. Docker Engine và Docker Compose plugin phải hoạt động với `VPS_USER`. File `.env` ở thư mục này tiếp tục giữ các biến PostgreSQL, JWT, Web Push, URL và volume upload theo `.env.example`; pipeline không ghi đè nó. Trước khi triển khai domain mới, cập nhật các URL trong `.env` sang `https://tiemhoahihi.com` và cấp chứng chỉ cho `tiemhoahihi.com` cùng `www.tiemhoahihi.com` dưới `/etc/letsencrypt/live/tiemhoahihi.com/`. `FLOWERSHOP_UPLOADS_DIR` và PostgreSQL vẫn nằm ngoài container để giữ dữ liệu khi rebuild.
+1. Trang chu va cac route SPA (vi du `/orders`) load duoc sau refresh.
+2. Dang nhap va cac request `/api/...` tra ve response tu API.
+3. Anh san pham/don hang duoc tai tu `/uploads/...`.
+4. `/hangfire` chi truy cap duoc voi basic authentication.
+5. Kiem tra logs cua ca hai service neu co loi ket noi database hoac proxy.
 
-Trên VPS đang dùng Certbot webroot `/opt/certbot/www`, có thể cấp chứng chỉ trước khi merge bằng `certbot certonly --webroot -w /opt/certbot/www --cert-name tiemhoahihi.com -d tiemhoahihi.com -d www.tiemhoahihi.com`. Xác nhận cả `fullchain.pem` và `privkey.pem` tồn tại trong `/etc/letsencrypt/live/tiemhoahihi.com/`. Lệnh cấp chứng chỉ không yêu cầu thay đổi Nginx đang chạy vì route HTTP-01 đã có sẵn. Kiểm tra `.env` trước khi deploy để URL frontend, CORS và Web Push không còn trỏ tới domain cũ.
+## Backup va rollback
 
-## Kiểm tra và xử lý sự cố
+- Backup PostgreSQL va thu muc uploads tren host truoc khi deploy co thay doi schema.
+- Backend goi `DbBootstrapper.InitializeAsync` khi khoi dong va co the tao/cap nhat schema.
+- Khi rollback image/source, khong rollback database bang cach xoa volume hay thu muc uploads.
+- Compose chi expose cong noi bo `3100` va `5181`; khong them `ports:` neu khong co nhu cau publish truc tiep ra host.
 
-1. Tạo pull request để xác nhận ba job `Build and test API`, `Generate frontend` và `Validate gateway Nginx config` qua.
-2. Sau khi merge vào `master`, xem job `Deploy to VPS` và kiểm tra trang public/API bằng trình duyệt hoặc HTTP request.
-3. Nếu deploy báo checkout bẩn hoặc không ở `master`, kiểm tra trực tiếp VPS; workflow không tự `reset --hard` hay xóa file của server. Sau khi các thay đổi production trong `docker-compose.yml` và `gateway/nginx.conf` đã được đưa vào repo, chạy `git stash push -m "pre-deploy gateway config" -- docker-compose.yml gateway/nginx.conf` trên VPS để giữ bản gốc rồi chạy lại workflow. Không dùng `git stash -u`: file `.env` và dữ liệu local phải ở nguyên vị trí. Kiểm tra `git status --short` trước khi chạy lại; file untracked không chặn bước kiểm tra tracked của script.
-4. Nếu deploy báo thiếu secret, bổ sung đúng tên ở GitHub Actions. Nếu SSH thất bại, kiểm tra IP/DNS, port, firewall, key và `authorized_keys`.
-5. Nếu Docker build hoặc container lỗi, xem `docker compose --env-file .env ps` và `docker compose --env-file .env logs --tail=100 api frontend gateway` trên VPS.
+## Luu y bao mat
 
-Backend gọi `DbBootstrapper.InitializeAsync` khi khởi động và có thể sửa schema PostgreSQL. Sao lưu PostgreSQL và `docker-data/uploads` trước các lần phát hành có thay đổi schema. Pipeline này chưa tự động sao lưu hoặc rollback database.
-
-Gateway dùng chứng chỉ từ `/etc/letsencrypt` trên VPS và phụ thuộc DNS nội bộ Docker cho `thi-thut-api`/`thi-thut-web` trên network `tiemhoahihiinternaladmin_default`. Sau khi Compose dựng lại gateway, kiểm tra `docker exec flower-shop-gateway getent hosts thi-thut-api thi-thut-web`, `docker compose --env-file .env logs --tail=100 gateway`, HTTPS qua domain public, và các đường dẫn `/co-thi-thut/`, `/co-thi-thut/api/` và `/co-thi-thut/hubs/`.
+Khong dua password database, JWT signing key, VAPID private key, hoac Hangfire password vao source code. Neu secrets da tung duoc commit len repository, hay rotate secrets do va cap nhat gia tri moi trong Coolify.
