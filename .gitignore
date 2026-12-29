@@ -1,0 +1,105 @@
+.vs/
+########################################
+# ASP.NET Core / .NET 8
+########################################
+
+backend/**/bin/
+backend/**/obj/
+
+# Visual Studio
+backend/.vs/
+backend/**/*.user
+backend/**/*.suo
+backend/**/*.userosscache
+backend/**/*.sln.docstates
+
+# Rider
+backend/**/.idea/
+
+# ReSharper
+backend/_ReSharper*/
+backend/*.[Rr]e[Ss]harper
+
+# Logs
+backend/**/*.log
+
+# Publish
+backend/**/publish/
+backend/**/wwwroot/uploads/
+
+########################################
+# Nuxt 3 / Node.js
+########################################
+
+frontend/node_modules/
+frontend/.nuxt/
+frontend/.output/
+frontend/.nitro/
+frontend/.cache/
+
+# Build output
+frontend/dist/
+
+# Logs
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*
+frontend/pnpm-debug.log*
+
+# Environment
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+########################################
+# Common
+########################################
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Temp
+*.tmp
+*.temp
+
+# Logs
+*.log
+
+########################################
+# Database
+########################################
+
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+########################################
+# Docker
+########################################
+
+docker-compose.override.yml
+docker-data/
+
+########################################
+# Secrets
+########################################
+
+*.pfx
+*.key
+*.pem
+secrets.json
+appsettings.Development.json
+/backend/FlowerShop.Api/.build-check
+/backend/FlowerShop.Api/flowershop.db-shm
+/backend/FlowerShop.Api/flowershop.db-wal
+/.build-check

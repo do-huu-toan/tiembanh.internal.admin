@@ -1,0 +1,24 @@
+using FlowerShop.Domain.Entities;
+
+namespace FlowerShop.Application.Repositories;
+
+public interface ICashTransactionRepository
+{
+    Task<IReadOnlyList<CashTransaction>> GetAllAsync(
+        DateTime? fromDate,
+        DateTime? toDate,
+        string? type,
+        CancellationToken cancellationToken = default);
+    Task<CashTransactionPage> GetPageAsync(
+        DateTime? fromDate,
+        DateTime? toDate,
+        string? type,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<CashTransaction?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task AddAsync(CashTransaction transaction, CancellationToken cancellationToken = default);
+    Task UpdateAsync(CashTransaction transaction, CancellationToken cancellationToken = default);
+    Task DeleteAsync(CashTransaction transaction, CancellationToken cancellationToken = default);
+}

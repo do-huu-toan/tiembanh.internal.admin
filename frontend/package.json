@@ -1,0 +1,25 @@
+{
+  "name": "flower-shop-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxi dev",
+    "build": "nuxi build",
+    "generate": "nuxi generate",
+    "preview": "nuxi preview"
+  },
+  "dependencies": {
+    "@ant-design/icons-vue": "7.0.1",
+    "@pinia/nuxt": "0.5.1",
+    "@vite-pwa/nuxt": "^0.10.6",
+    "ant-design-vue": "4.2.3",
+    "axios": "1.7.2",
+    "dayjs": "1.11.21",
+    "nuxi": "3.12.0",
+    "nuxt": "3.12.4",
+    "pinia": "2.1.7",
+    "qrcode": "1.5.4",
+    "vue": "3.4.29",
+    "vue-router": "4.3.3"
+  }
+}

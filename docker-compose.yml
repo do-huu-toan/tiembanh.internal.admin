@@ -1,0 +1,65 @@
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: FlowerShop.Api/Dockerfile
+    container_name: flower-shop-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:5081
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      ConnectionStrings__DefaultConnection: Host=${POSTGRES_HOST:-host.docker.internal};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-flowershop};Username=${POSTGRES_USER:-flowershop};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env before running Docker Compose}
+      Cors__AllowedOrigins__0: ${FRONTEND_PUBLIC_URL:-https://tiemhoahihi.ddns.net}
+      Cors__AllowedOrigins__1: ${FRONTEND_PUBLIC_URL_ALT:-http://localhost:3000}
+      Cors__AllowedOrigins__2: ${FRONTEND_PUBLIC_URL_ALT2:-http://127.0.0.1:3000}
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env before running Docker Compose}
+      Jwt__Issuer: ${JWT_ISSUER:-FlowerShop.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-FlowerShop.Frontend}
+      Jwt__ExpireHours: ${JWT_EXPIRE_HOURS:-12}
+      WebPush__Subject: ${WEB_PUSH_SUBJECT:-https://tiemhoahihi.ddns.net}
+      WebPush__PublicKey: ${WEB_PUSH_PUBLIC_KEY:?Set WEB_PUSH_PUBLIC_KEY in .env before running Docker Compose}
+      WebPush__PrivateKey: ${WEB_PUSH_PRIVATE_KEY:?Set WEB_PUSH_PRIVATE_KEY in .env before running Docker Compose}
+      Hangfire__Dashboard__Username: ${HANGFIRE_DASHBOARD_USERNAME:?Set HANGFIRE_DASHBOARD_USERNAME in .env before running Docker Compose}
+      Hangfire__Dashboard__Password: ${HANGFIRE_DASHBOARD_PASSWORD:?Set HANGFIRE_DASHBOARD_PASSWORD in .env before running Docker Compose}
+    expose:
+      - "5081"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${FLOWERSHOP_UPLOADS_DIR:-./docker-data/uploads}
+        target: /app/wwwroot/uploads
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-http://localhost:5081/api}
+        NUXT_PUBLIC_ASSET_BASE: ${NUXT_PUBLIC_ASSET_BASE:-http://localhost:5081}
+        NUXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_PUBLIC_KEY:?Set WEB_PUSH_PUBLIC_KEY in .env before running Docker Compose}
+        NODE_OPTIONS: ${FRONTEND_BUILD_NODE_OPTIONS:---max-old-space-size=2048}
+    container_name: flower-shop-frontend
+    expose:
+      - "3000"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: flower-shop-gateway
+    ports:
+      - "${GATEWAY_PORT:-80}:80"
+      - "${GATEWAY_HTTPS_PORT:-443}:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /opt/certbot/www:/var/www/certbot:ro
+      - /opt/certbot/conf:/etc/letsencrypt:ro
+    depends_on:
+      - api
+      - frontend
+    restart: unless-stopped
