@@ -21,4 +21,4 @@ FROM nginx:1.27-alpine AS runtime
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/.output/public /usr/share/nginx/html
 
-EXPOSE 3000
+EXPOSE 3100
