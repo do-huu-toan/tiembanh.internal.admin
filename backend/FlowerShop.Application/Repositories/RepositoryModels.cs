@@ -24,6 +24,13 @@ public sealed record CashTransactionPage(
     IReadOnlyList<CashTransaction> Items,
     int Total);
 
+public sealed record CashTransactionTagTotal(
+    int? TagId,
+    string? Name,
+    string? Color,
+    decimal Amount,
+    int Count);
+
 public sealed record OrderPage(
     IReadOnlyList<Order> Items,
     int Total);

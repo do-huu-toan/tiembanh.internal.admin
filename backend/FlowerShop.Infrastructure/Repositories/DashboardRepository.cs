@@ -1,4 +1,5 @@
 using FlowerShop.Application.Repositories;
+using FlowerShop.Application.Common;
 using FlowerShop.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -63,12 +64,14 @@ public sealed class DashboardRepository(AppDbContext dbContext) : IDashboardRepo
         DateTime to,
         CancellationToken cancellationToken = default)
     {
+        var fromUtc = BusinessTime.GetVietnamDayStartUtc(from);
+        var toUtc = BusinessTime.GetVietnamDayStartUtc(to);
         var values = await dbContext.CashTransactions
             .AsNoTracking()
             .Where(x =>
                 x.Type == type &&
-                x.TransactionDate >= from &&
-                x.TransactionDate < to)
+                x.TransactionDate >= fromUtc &&
+                x.TransactionDate < toUtc)
             .Select(x => x.Amount)
             .ToListAsync(cancellationToken);
         return values.Sum();

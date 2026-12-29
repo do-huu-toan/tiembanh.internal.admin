@@ -13,7 +13,10 @@ public sealed class OrderService(
     IOrderCodeService orderCodeService,
     IOrderImportService orderImportService,
     IImageProcessingService imageProcessingService,
-    IWebPushService webPushService) : IOrderService
+    IWebPushService webPushService,
+    IInventoryRepository inventoryRepository,
+    IInventoryTransactionRunner inventoryTransactions,
+    InventorySettings inventorySettings) : IOrderService
 {
     private const string PendingApprovalStatus = "PENDING_APPROVAL";
     private const string PublicOrderDefaultAddress = "Xem ghi chú";
@@ -439,6 +442,30 @@ public sealed class OrderService(
         string actor,
         CancellationToken cancellationToken = default)
     {
+        var result = await RunInventoryTransactionAsync(
+            () => CreateCoreAsync(request, actor, cancellationToken), cancellationToken);
+        if (result.IsSuccess)
+        {
+            await webPushService.NotifyNewOrderAsync(
+                result.Value!.Id,
+                result.Value.OrderCode,
+                result.Value.CustomerName,
+                result.Value.Status);
+        }
+        return result;
+    }
+
+    private async Task<ApplicationResult<OrderDetailResponse>> CreateCoreAsync(
+        CreateOrderRequest request,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        if (inventorySettings.Enabled)
+        {
+            var materialsError = ValidateMaterials(request.Materials, request.NoMaterials, required: true);
+            if (materialsError is not null)
+                return ApplicationResult<OrderDetailResponse>.ValidationError(materialsError);
+        }
         if (request.Items.Count == 0)
         {
             return ApplicationResult<OrderDetailResponse>.ValidationError(
@@ -475,6 +502,7 @@ public sealed class OrderService(
                 CustomerAddress = request.CustomerAddress?.Trim(),
                 DeliveryTime = request.DeliveryTime,
                 Status = "CREATED",
+                IsInventoryTracked = inventorySettings.Enabled,
                 TotalAmount = items.Sum(x => x.Amount),
                 DepositAmount = request.DepositAmount,
                 DepositPaymentMethod = NormalizePaymentMethod(request.DepositPaymentMethod),
@@ -491,6 +519,15 @@ public sealed class OrderService(
                 cancellationToken),
             cancellationToken);
 
+        if (order.IsInventoryTracked)
+        {
+            var reservationError = await inventoryRepository.SetReservationAsync(
+                order,
+                request.NoMaterials ? [] : request.Materials!,
+                cancellationToken);
+            if (reservationError is not null) throw new InventoryValidationException(reservationError);
+        }
+
         await AddLogAsync(
             order.Id,
             "Đơn được tạo",
@@ -499,19 +536,20 @@ public sealed class OrderService(
             actor,
             cancellationToken);
         await orderRepository.SaveChangesAsync(cancellationToken);
-        await webPushService.NotifyNewOrderAsync(
-            order.Id,
-            order.OrderCode,
-            order.CustomerName,
-            order.Status);
-
         var detail = await orderRepository.GetDetailAsync(order.Id, false, cancellationToken);
         detail!.CompletionPaymentAdjustmentRequests = [];
         return ApplicationResult<OrderDetailResponse>.Success(
             await MapOrderDetailAsync(detail, cancellationToken));
     }
 
-    public async Task<ApplicationResult<OrderDetailResponse>> UpdateAsync(
+    public Task<ApplicationResult<OrderDetailResponse>> UpdateAsync(
+        int id,
+        UpdateOrderRequest request,
+        string actor,
+        CancellationToken cancellationToken = default) =>
+        RunInventoryTransactionAsync(() => UpdateCoreAsync(id, request, actor, cancellationToken), cancellationToken);
+
+    private async Task<ApplicationResult<OrderDetailResponse>> UpdateCoreAsync(
         int id,
         UpdateOrderRequest request,
         string actor,
@@ -554,6 +592,11 @@ public sealed class OrderService(
         }
 
         var items = request.Items.Select(MapOrderItem).ToList();
+        var itemsChanged = order.Items.Count != request.Items.Count ||
+            order.Items.Zip(request.Items).Any(pair =>
+                pair.First.ProductId != pair.Second.ProductId ||
+                pair.First.ProductName != pair.Second.ProductName ||
+                pair.First.Quantity != pair.Second.Quantity);
         orderRepository.ReplaceItems(order, items);
 
         var oldDeliveryType = order.DeliveryType;
@@ -586,6 +629,18 @@ public sealed class OrderService(
         {
             return ApplicationResult<OrderDetailResponse>.ValidationError(completionError);
         }
+
+        var inventoryError = await ApplyOrderInventoryAsync(
+            order,
+            oldStatus,
+            request.Status,
+            request.Materials,
+            request.NoMaterials,
+            itemsChanged,
+            actor,
+            cancellationToken);
+        if (inventoryError is not null)
+            return ApplicationResult<OrderDetailResponse>.ValidationError(inventoryError);
 
         await UpsertCustomerAsync(
             order.CustomerName,
@@ -641,13 +696,20 @@ public sealed class OrderService(
             await MapOrderDetailAsync(detail, cancellationToken));
     }
 
-    public async Task<ApplicationResult<OrderStatusUpdateServiceResult>> UpdateStatusAsync(
+    public Task<ApplicationResult<OrderStatusUpdateServiceResult>> UpdateStatusAsync(
+        int id,
+        UpdateOrderStatusRequest request,
+        string actor,
+        CancellationToken cancellationToken = default) =>
+        RunInventoryTransactionAsync(() => UpdateStatusCoreAsync(id, request, actor, cancellationToken), cancellationToken);
+
+    private async Task<ApplicationResult<OrderStatusUpdateServiceResult>> UpdateStatusCoreAsync(
         int id,
         UpdateOrderStatusRequest request,
         string actor,
         CancellationToken cancellationToken = default)
     {
-        var order = await orderRepository.GetByIdAsync(id, cancellationToken);
+        var order = await orderRepository.GetLockedAsync(id, cancellationToken);
         if (order is null)
         {
             return ApplicationResult<OrderStatusUpdateServiceResult>.NotFound();
@@ -678,6 +740,18 @@ public sealed class OrderService(
             return ApplicationResult<OrderStatusUpdateServiceResult>.ValidationError(completionError);
         }
 
+        var inventoryError = await ApplyOrderInventoryAsync(
+            order,
+            oldStatus,
+            request.Status,
+            request.Materials,
+            request.NoMaterials,
+            false,
+            actor,
+            cancellationToken);
+        if (inventoryError is not null)
+            return ApplicationResult<OrderStatusUpdateServiceResult>.ValidationError(inventoryError);
+
         if (request.CompletionPaymentAmount.HasValue &&
             request.CompletionPaymentAmount.Value > 0)
         {
@@ -706,16 +780,23 @@ public sealed class OrderService(
             new OrderStatusUpdateServiceResult(oldStatus, response));
     }
 
-    public async Task<ApplicationResult<string>> DeleteAsync(
+    public Task<ApplicationResult<string>> DeleteAsync(
+        int id,
+        CancellationToken cancellationToken = default) =>
+        RunInventoryTransactionAsync(() => DeleteCoreAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<ApplicationResult<string>> DeleteCoreAsync(
         int id,
         CancellationToken cancellationToken = default)
     {
-        var order = await orderRepository.GetByIdAsync(id, cancellationToken);
+        var order = await orderRepository.GetLockedAsync(id, cancellationToken);
         if (order is null)
         {
             return ApplicationResult<string>.NotFound();
         }
 
+        if (order.IsInventoryTracked)
+            await inventoryRepository.ReleaseReservationAsync(order, cancellationToken);
         await orderRepository.DeleteAsync(order, cancellationToken);
         return ApplicationResult<string>.Success(order.OrderCode);
     }
@@ -944,7 +1025,111 @@ public sealed class OrderService(
         var productImages = await productRepository.GetPrimaryImagePreviewMapAsync(
             order.Items.Select(x => x.ProductId),
             cancellationToken);
-        return MapOrderDetail(order, productImages);
+        var materials = await inventoryRepository.GetOrderMaterialsAsync(order.Id, cancellationToken);
+        return MapOrderDetail(order, productImages) with
+        {
+            IsInventoryTracked = order.IsInventoryTracked,
+            Materials = materials.Select(x => new OrderMaterialResponse(
+                x.MaterialId,
+                x.Material?.Name ?? string.Empty,
+                x.Material?.Unit ?? string.Empty,
+                x.Quantity,
+                x.IsReserved)).ToList()
+        };
+    }
+
+    private async Task<ApplicationResult<T>> RunInventoryTransactionAsync<T>(
+        Func<Task<ApplicationResult<T>>> action,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await inventoryTransactions.ExecuteAsync(action, cancellationToken);
+        }
+        catch (InventoryValidationException exception)
+        {
+            return ApplicationResult<T>.ValidationError(exception.Message);
+        }
+    }
+
+    private async Task<string?> ApplyOrderInventoryAsync(
+        Order order,
+        string oldStatus,
+        string newStatus,
+        IReadOnlyList<OrderMaterialRequest>? materials,
+        bool noMaterials,
+        bool itemsChanged,
+        string actor,
+        CancellationToken cancellationToken)
+    {
+        if (inventorySettings.Enabled && oldStatus == PendingApprovalStatus && newStatus == "COMPLETED")
+            return "Cần duyệt đơn và giữ nguyên liệu trước khi hoàn thành.";
+        if (order.IsInventoryTracked && oldStatus == "CANCELLED" && newStatus == "COMPLETED")
+            return "Cần mở lại đơn và giữ nguyên liệu trước khi hoàn thành.";
+        if (!order.IsInventoryTracked && inventorySettings.Enabled &&
+            oldStatus == PendingApprovalStatus && IsActiveInventoryStatus(newStatus))
+        {
+            var error = ValidateMaterials(materials, noMaterials, required: true);
+            if (error is not null) return error;
+            order.IsInventoryTracked = true;
+        }
+
+        if (!order.IsInventoryTracked) return null;
+
+        if (newStatus == "CANCELLED" || newStatus == PendingApprovalStatus)
+        {
+            await inventoryRepository.ReleaseReservationAsync(order, cancellationToken);
+            return null;
+        }
+
+        if (newStatus == "COMPLETED")
+        {
+            if (oldStatus == PendingApprovalStatus)
+                return "Cần duyệt đơn và giữ nguyên liệu trước khi hoàn thành.";
+            var error = ValidateMaterials(materials, noMaterials, required: false);
+            if (error is not null) return error;
+            var actual = noMaterials ? [] : materials;
+            error = await inventoryRepository.CompleteOrderAsync(order, actual, actor, cancellationToken);
+            if (error is not null) throw new InventoryValidationException(error);
+            return null;
+        }
+
+        if (!IsActiveInventoryStatus(newStatus)) return null;
+
+        var required = oldStatus is "CANCELLED" or PendingApprovalStatus || itemsChanged;
+        var validationError = ValidateMaterials(materials, noMaterials, required);
+        if (validationError is not null) return validationError;
+        if (materials is not null || noMaterials)
+        {
+            var reservationError = await inventoryRepository.SetReservationAsync(
+                order,
+                noMaterials ? [] : materials!,
+                cancellationToken);
+            if (reservationError is not null) throw new InventoryValidationException(reservationError);
+        }
+        return null;
+    }
+
+    private static bool IsActiveInventoryStatus(string status) =>
+        status is "CREATED" or "PROCESSING" or "DELIVERED";
+
+    private static string? ValidateMaterials(
+        IReadOnlyList<OrderMaterialRequest>? materials,
+        bool noMaterials,
+        bool required)
+    {
+        if (noMaterials && materials is { Count: > 0 })
+            return "Không thể vừa chọn không dùng nguyên liệu vừa khai nguyên liệu.";
+        if (!noMaterials && materials is { Count: 0 })
+            return "Cần khai nguyên liệu hoặc xác nhận đơn không dùng nguyên liệu.";
+        if (required && !noMaterials && materials is not { Count: > 0 })
+            return "Cần khai nguyên liệu của đơn hoặc xác nhận đơn không dùng nguyên liệu.";
+        if (materials is null) return null;
+        if (materials.Any(x => x.MaterialId <= 0 || x.Quantity <= 0 ||
+                               decimal.Round(x.Quantity, 3) != x.Quantity) ||
+            materials.Select(x => x.MaterialId).Distinct().Count() != materials.Count)
+            return "Danh sách nguyên liệu của đơn không hợp lệ.";
+        return null;
     }
 
     private static OrderListResponse MapOrderList(
@@ -999,7 +1184,8 @@ public sealed class OrderService(
             order.Items.Count,
             order.Images.Count,
             previewImages,
-            previewThumbnails);
+            previewThumbnails,
+            order.IsInventoryTracked);
     }
 
     private static OrderDetailResponse MapOrderDetail(

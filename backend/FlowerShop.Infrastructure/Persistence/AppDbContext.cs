@@ -9,11 +9,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
+    public DbSet<Material> Materials => Set<Material>();
+    public DbSet<MaterialBalance> MaterialBalances => Set<MaterialBalance>();
+    public DbSet<ProductMaterial> ProductMaterials => Set<ProductMaterial>();
+    public DbSet<OrderMaterial> OrderMaterials => Set<OrderMaterial>();
+    public DbSet<InventoryDocument> InventoryDocuments => Set<InventoryDocument>();
+    public DbSet<InventoryDocumentLine> InventoryDocumentLines => Set<InventoryDocumentLine>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderImage> OrderImages => Set<OrderImage>();
     public DbSet<OrderCompletionPaymentAdjustmentRequest> OrderCompletionPaymentAdjustmentRequests => Set<OrderCompletionPaymentAdjustmentRequest>();
     public DbSet<CashTransaction> CashTransactions => Set<CashTransaction>();
+    public DbSet<CashTransactionTag> CashTransactionTags => Set<CashTransactionTag>();
     public DbSet<OrderLog> OrderLogs => Set<OrderLog>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
@@ -52,6 +59,82 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .WithOne(x => x.Product!)
             .HasForeignKey(x => x.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Material>().Property(x => x.Code).HasMaxLength(64);
+        modelBuilder.Entity<Material>().Property(x => x.Name).HasMaxLength(160);
+        modelBuilder.Entity<Material>().Property(x => x.Category).HasMaxLength(80);
+        modelBuilder.Entity<Material>().Property(x => x.Unit).HasMaxLength(30);
+        modelBuilder.Entity<Material>().Property(x => x.MinStock).HasPrecision(18, 3);
+        modelBuilder.Entity<Material>().HasIndex(x => x.Code).IsUnique();
+        modelBuilder.Entity<Material>().HasIndex(x => new { x.IsActive, x.Name });
+
+        modelBuilder.Entity<MaterialBalance>().HasKey(x => x.MaterialId);
+        modelBuilder.Entity<MaterialBalance>()
+            .ToTable(table => table.HasCheckConstraint(
+                "CK_MaterialBalances_NonNegative",
+                "\"OnHand\" >= 0 AND \"Reserved\" >= 0"));
+        modelBuilder.Entity<MaterialBalance>().Property(x => x.OnHand).HasPrecision(18, 3);
+        modelBuilder.Entity<MaterialBalance>().Property(x => x.Reserved).HasPrecision(18, 3);
+        modelBuilder.Entity<MaterialBalance>()
+            .HasOne(x => x.Material)
+            .WithOne(x => x!.Balance)
+            .HasForeignKey<MaterialBalance>(x => x.MaterialId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductMaterial>().HasKey(x => new { x.ProductId, x.MaterialId });
+        modelBuilder.Entity<ProductMaterial>().Property(x => x.Quantity).HasPrecision(18, 3);
+        modelBuilder.Entity<ProductMaterial>()
+            .HasOne(x => x.Product)
+            .WithMany()
+            .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ProductMaterial>()
+            .HasOne(x => x.Material)
+            .WithMany()
+            .HasForeignKey(x => x.MaterialId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProductMaterial>().HasIndex(x => x.MaterialId);
+
+        modelBuilder.Entity<OrderMaterial>().HasKey(x => new { x.OrderId, x.MaterialId });
+        modelBuilder.Entity<OrderMaterial>().Property(x => x.Quantity).HasPrecision(18, 3);
+        modelBuilder.Entity<OrderMaterial>()
+            .HasOne(x => x.Order)
+            .WithMany()
+            .HasForeignKey(x => x.OrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<OrderMaterial>()
+            .HasOne(x => x.Material)
+            .WithMany()
+            .HasForeignKey(x => x.MaterialId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<OrderMaterial>().HasIndex(x => new { x.MaterialId, x.IsReserved });
+
+        modelBuilder.Entity<InventoryDocument>().Property(x => x.Type).HasMaxLength(30);
+        modelBuilder.Entity<InventoryDocument>().Property(x => x.OrderCodeSnapshot).HasMaxLength(50);
+        modelBuilder.Entity<InventoryDocument>().Property(x => x.SourceKey).HasMaxLength(100);
+        modelBuilder.Entity<InventoryDocument>().Property(x => x.CreatedBy).HasMaxLength(120);
+        modelBuilder.Entity<InventoryDocument>().HasIndex(x => x.SourceKey).IsUnique();
+        modelBuilder.Entity<InventoryDocument>().HasIndex(x => x.OccurredAt).IsDescending();
+        modelBuilder.Entity<InventoryDocument>()
+            .HasOne(x => x.Order)
+            .WithMany()
+            .HasForeignKey(x => x.OrderId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<InventoryDocumentLine>().Property(x => x.QuantityDelta).HasPrecision(18, 3);
+        modelBuilder.Entity<InventoryDocumentLine>().Property(x => x.InputQuantity).HasPrecision(18, 3);
+        modelBuilder.Entity<InventoryDocumentLine>().Property(x => x.ConversionFactor).HasPrecision(18, 3);
+        modelBuilder.Entity<InventoryDocumentLine>()
+            .HasOne(x => x.InventoryDocument)
+            .WithMany(x => x.Lines)
+            .HasForeignKey(x => x.InventoryDocumentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<InventoryDocumentLine>()
+            .HasOne(x => x.Material)
+            .WithMany()
+            .HasForeignKey(x => x.MaterialId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InventoryDocumentLine>().HasIndex(x => new { x.MaterialId, x.InventoryDocumentId });
 
         modelBuilder.Entity<Order>()
             .HasIndex(x => x.OrderCode)
@@ -187,6 +270,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<CashTransaction>()
             .Property(x => x.Amount)
             .HasPrecision(18, 2);
+
+        modelBuilder.Entity<CashTransaction>()
+            .HasOne(x => x.Tag)
+            .WithMany()
+            .HasForeignKey(x => x.TagId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<CashTransaction>()
+            .HasIndex(x => new { x.TagId, x.TransactionDate })
+            .HasDatabaseName("IX_CashTransactions_TagId_TransactionDate");
+
+        modelBuilder.Entity<CashTransactionTag>()
+            .Property(x => x.Type).HasMaxLength(20);
+
+        modelBuilder.Entity<CashTransactionTag>()
+            .Property(x => x.Color).HasMaxLength(7);
+
+        modelBuilder.Entity<CashTransactionTag>()
+            .Property(x => x.CreatedAt).HasColumnType("timestamp without time zone");
+
+        modelBuilder.Entity<CashTransactionTag>()
+            .HasIndex(x => new { x.Type, x.NameKey })
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = FALSE")
+            .HasDatabaseName("IX_CashTransactionTags_Active_Type_NameKey");
 
         modelBuilder.Entity<CashTransaction>()
             .HasIndex(x => new { x.TransactionDate, x.Id })

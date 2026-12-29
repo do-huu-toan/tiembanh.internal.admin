@@ -12,10 +12,12 @@ public static class DependencyInjection
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICashTransactionService, CashTransactionService>();
+        services.AddScoped<ICashTransactionTagService, CashTransactionTagService>();
         services.AddScoped<IAttendanceService, AttendanceService>();
         services.AddScoped<IGreetingCardService, GreetingCardService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<IProductService, ProductService>();
+        services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<IImageMigrationService, ImageMigrationService>();

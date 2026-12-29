@@ -1,5 +1,6 @@
 using FlowerShop.Application.Contracts;
 using FlowerShop.Application.Dtos;
+using FlowerShop.Api.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,8 +11,34 @@ namespace FlowerShop.Api.Controllers;
 [Route("api/[controller]")]
 public class ProductsController(
     IProductService productService,
+    IInventoryService inventoryService,
     ILogger<ProductsController> logger) : ControllerBase
 {
+    [HttpGet("{id:int}/materials")]
+    public async Task<ActionResult<IReadOnlyList<ProductMaterialResponse>>> GetMaterials(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result = await inventoryService.GetRecipeAsync(id, cancellationToken);
+        return result.Status == ApplicationResultStatus.NotFound ? NotFound() : Ok(result.Value);
+    }
+
+    [HttpPut("{id:int}/materials")]
+    [PermissionAuthorize("materials-manage")]
+    public async Task<ActionResult<IReadOnlyList<ProductMaterialResponse>>> SetMaterials(
+        int id,
+        [FromBody] List<ProductMaterialRequest> request,
+        CancellationToken cancellationToken)
+    {
+        var result = await inventoryService.SetRecipeAsync(id, request, cancellationToken);
+        return result.Status switch
+        {
+            ApplicationResultStatus.NotFound => NotFound(),
+            ApplicationResultStatus.ValidationError => BadRequest(result.ErrorMessage),
+            _ => Ok(result.Value)
+        };
+    }
+
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProductResponse>>> GetAll(
         [FromQuery] string? keyword,

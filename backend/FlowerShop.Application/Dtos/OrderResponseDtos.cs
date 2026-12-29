@@ -22,7 +22,8 @@ public record OrderListResponse(
     int ItemCount,
     int ImageCount,
     IReadOnlyList<string> PreviewImageUrls,
-    IReadOnlyList<string> PreviewThumbnailUrls);
+    IReadOnlyList<string> PreviewThumbnailUrls,
+    bool IsInventoryTracked = false);
 
 public record OrderItemResponse(
     int Id,
@@ -82,4 +83,6 @@ public record OrderDetailResponse(
     IReadOnlyList<OrderItemResponse> Items,
     IReadOnlyList<OrderImageResponse> Images,
     IReadOnlyList<OrderLogResponse> Logs,
-    IReadOnlyList<OrderCompletionPaymentAdjustmentRequestResponse> CompletionPaymentAdjustmentRequests);
+    IReadOnlyList<OrderCompletionPaymentAdjustmentRequestResponse> CompletionPaymentAdjustmentRequests,
+    bool IsInventoryTracked = false,
+    IReadOnlyList<OrderMaterialResponse>? Materials = null);

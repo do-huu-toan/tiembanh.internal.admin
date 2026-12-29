@@ -176,6 +176,7 @@ public sealed class DashboardService(
             from,
             to,
             null,
+            null,
             cancellationToken);
 
         return transactions

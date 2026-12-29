@@ -46,20 +46,46 @@ public interface ICashTransactionService
         DateTime? fromDate,
         DateTime? toDate,
         string? type,
+        IReadOnlyList<int>? tagIds,
         CancellationToken cancellationToken = default);
     Task<PagedResponse<CashTransaction>> GetPageAsync(
         DateTime? fromDate,
         DateTime? toDate,
         string? type,
+        IReadOnlyList<int>? tagIds,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default);
-    Task<CashTransaction> CreateAsync(
+    Task<ApplicationResult<CashTransaction>> CreateAsync(
         CashTransactionUpsertRequest request,
         CancellationToken cancellationToken = default);
     Task<ApplicationResult<CashTransaction>> UpdateAsync(
         int id,
         CashTransactionUpsertRequest request,
+        CancellationToken cancellationToken = default);
+    Task<ApplicationResult<bool>> DeleteAsync(int id, CancellationToken cancellationToken = default);
+    Task<ApplicationResult<CashTransactionTagSummaryResponse>> GetTagSummaryAsync(
+        int? year,
+        int? month,
+        string? type,
+        CancellationToken cancellationToken = default);
+}
+
+public interface ICashTransactionTagService
+{
+    Task<IReadOnlyList<CashTransactionTagResponse>> GetAllAsync(
+        string? type,
+        CancellationToken cancellationToken = default);
+    Task<ApplicationResult<CashTransactionTagResponse>> CreateAsync(
+        CashTransactionTagCreateRequest request,
+        CancellationToken cancellationToken = default);
+    Task<ApplicationResult<CashTransactionTagResponse>> UpdateColorAsync(
+        int id,
+        CashTransactionTagColorRequest request,
+        CancellationToken cancellationToken = default);
+    Task<ApplicationResult<CashTransactionTagResponse>> UpdateAsync(
+        int id,
+        CashTransactionTagUpdateRequest request,
         CancellationToken cancellationToken = default);
     Task<ApplicationResult<bool>> DeleteAsync(int id, CancellationToken cancellationToken = default);
 }

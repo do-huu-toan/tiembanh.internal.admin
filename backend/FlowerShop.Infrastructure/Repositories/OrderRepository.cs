@@ -154,13 +154,24 @@ public sealed class OrderRepository(
             : query.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
-    public Task<Order?> GetForUpdateAsync(
+    public async Task<Order?> GetForUpdateAsync(
         int id,
         CancellationToken cancellationToken = default)
     {
-        return dbContext.Orders
-            .Include(x => x.Items)
-            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var order = await GetLockedAsync(id, cancellationToken);
+        if (order is not null)
+        {
+            await dbContext.Entry(order).Collection(x => x.Items).LoadAsync(cancellationToken);
+        }
+        return order;
+    }
+
+    public async Task<Order?> GetLockedAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var rows = await dbContext.Orders
+            .FromSqlInterpolated($"SELECT * FROM \"Orders\" WHERE \"Id\" = {id} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        return rows.SingleOrDefault();
     }
 
     public Task<Order?> GetWithAdjustmentsAsync(

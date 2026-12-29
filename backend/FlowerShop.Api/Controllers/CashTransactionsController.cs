@@ -20,12 +20,14 @@ public class CashTransactionsController(
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] string? type,
+        [FromQuery] int[]? tagIds,
         CancellationToken cancellationToken)
     {
         return Ok(await cashTransactionService.GetAllAsync(
             fromDate,
             toDate,
             type,
+            tagIds,
             cancellationToken));
     }
 
@@ -34,6 +36,7 @@ public class CashTransactionsController(
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] string? type,
+        [FromQuery] int[]? tagIds,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
@@ -42,9 +45,23 @@ public class CashTransactionsController(
             fromDate,
             toDate,
             type,
+            tagIds,
             page,
             pageSize,
             cancellationToken));
+    }
+
+    [HttpGet("tag-summary")]
+    public async Task<ActionResult<CashTransactionTagSummaryResponse>> GetTagSummary(
+        [FromQuery] int? year,
+        [FromQuery] int? month,
+        [FromQuery] string? type,
+        CancellationToken cancellationToken)
+    {
+        var result = await cashTransactionService.GetTagSummaryAsync(year, month, type, cancellationToken);
+        return result.Status == ApplicationResultStatus.ValidationError
+            ? BadRequest(result.ErrorMessage)
+            : Ok(result.Value);
     }
 
     [HttpPost]
@@ -52,7 +69,10 @@ public class CashTransactionsController(
         [FromBody] CashTransactionUpsertRequest request,
         CancellationToken cancellationToken)
     {
-        return Ok(await cashTransactionService.CreateAsync(request, cancellationToken));
+        var result = await cashTransactionService.CreateAsync(request, cancellationToken);
+        return result.Status == ApplicationResultStatus.ValidationError
+            ? BadRequest(result.ErrorMessage)
+            : Ok(result.Value);
     }
 
     [HttpPut("{id:int}")]
@@ -62,9 +82,12 @@ public class CashTransactionsController(
         CancellationToken cancellationToken)
     {
         var result = await cashTransactionService.UpdateAsync(id, request, cancellationToken);
-        return result.Status == ApplicationResultStatus.NotFound
-            ? NotFound()
-            : Ok(result.Value);
+        return result.Status switch
+        {
+            ApplicationResultStatus.NotFound => NotFound(),
+            ApplicationResultStatus.ValidationError => BadRequest(result.ErrorMessage),
+            _ => Ok(result.Value)
+        };
     }
 
     [HttpDelete("{id:int}")]

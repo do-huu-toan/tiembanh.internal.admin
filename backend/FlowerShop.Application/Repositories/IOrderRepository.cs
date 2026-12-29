@@ -12,6 +12,7 @@ public interface IOrderRepository
         CancellationToken cancellationToken = default);
     Task<Order?> GetDetailAsync(int id, bool trackChanges, CancellationToken cancellationToken = default);
     Task<Order?> GetForUpdateAsync(int id, CancellationToken cancellationToken = default);
+    Task<Order?> GetLockedAsync(int id, CancellationToken cancellationToken = default);
     Task<Order?> GetWithAdjustmentsAsync(int id, CancellationToken cancellationToken = default);
     Task<Order?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
     Task<OrderImage?> GetImageAsync(int orderId, int imageId, CancellationToken cancellationToken = default);

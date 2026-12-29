@@ -11,6 +11,7 @@ public class Order
     public string? CustomerAddress { get; set; }
     public DateTime? DeliveryTime { get; set; }
     public string Status { get; set; } = "CREATED";
+    public bool IsInventoryTracked { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal DepositAmount { get; set; }
     public string DepositPaymentMethod { get; set; } = "CASH";

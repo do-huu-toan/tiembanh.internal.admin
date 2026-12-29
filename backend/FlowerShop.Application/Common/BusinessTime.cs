@@ -13,4 +13,9 @@ public static class BusinessTime
     {
         return GetVietnamNow().Date;
     }
+
+    public static DateTime GetVietnamDayStartUtc(DateTime vietnamDate)
+    {
+        return DateTime.SpecifyKind(vietnamDate.Date - VietnamOffset, DateTimeKind.Utc);
+    }
 }

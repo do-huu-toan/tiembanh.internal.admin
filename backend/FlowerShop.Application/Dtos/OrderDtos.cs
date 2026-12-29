@@ -12,7 +12,9 @@ public record CreateOrderRequest(
     decimal DepositAmount,
     string? DepositPaymentMethod,
     List<OrderItemRequest> Items,
-    string? DeliveryType = null);
+    string? DeliveryType = null,
+    List<OrderMaterialRequest>? Materials = null,
+    bool NoMaterials = false);
 
 public record UpdateOrderRequest(
     string? OrderSource,
@@ -27,9 +29,16 @@ public record UpdateOrderRequest(
     string? CompletionPaymentMethod,
     string Status,
     List<OrderItemRequest> Items,
-    string? DeliveryType = null);
+    string? DeliveryType = null,
+    List<OrderMaterialRequest>? Materials = null,
+    bool NoMaterials = false);
 
-public record UpdateOrderStatusRequest(string Status, decimal? CompletionPaymentAmount, string? CompletionPaymentMethod);
+public record UpdateOrderStatusRequest(
+    string Status,
+    decimal? CompletionPaymentAmount,
+    string? CompletionPaymentMethod,
+    List<OrderMaterialRequest>? Materials = null,
+    bool NoMaterials = false);
 
 public record CreateOrderCompletionPaymentAdjustmentRequest(decimal RequestedCompletionPaymentAmount, string Reason);
 
